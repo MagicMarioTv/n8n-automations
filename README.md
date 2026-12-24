@@ -21,6 +21,7 @@ I work in content operations at Warner Bros. Discovery, where I automate encodin
 | 9 | [w9-rag-sop-assistant](./w9-rag-sop-assistant) | RAG over ten invented SOPs with Qdrant beside n8n, cited answers, a superseded document answered as current and the metadata fix measured, a hand-reviewed twenty question golden set scoring 18 of 20 · [post](https://lnkd.in/p/e2BTy83B) |
 | 10 | [w10-sop-assistant-mcp](./w10-sop-assistant-mcp) | Project 2. The w9 SOP search exposed as an MCP tool with Bearer auth, a retrieval filter that fixed the golden set's one real miss, ingest that replaces in place under live searches, Langfuse traces, a security section mapped to NSA's MCP guidance · [walkthrough](https://www.loom.com/share/1404deec8dd842cebafd55f93ed1f014) · [post](https://lnkd.in/p/ea4zB2fp) |
 | 11 | [w11-fallback-rows-mcp](./w11-fallback-rows-mcp) | A pattern study, not the flagship: a mock tracker's fallback rows and an invented status vocabulary served over MCP from a sub-workflow, operator labels for all twelve rows, errors returned as data, named checks and Claude Code client runs on a local n8n 2.35.7 |
+| 12 | [fallback-triage-agent](https://github.com/MagicMarioTv/fallback-triage-agent) (its own repo) | Project 3, the flagship. An agent that proposes a route for the delivery problems no rule matches: tools over MCP, a Slack approval gate, S3 to Lambda intake, right on 9 of 10 rows labeled blind, then stress tested on 120 more · [walkthrough](https://www.loom.com/share/b1785b21e0cb4baf925a319a48563529) |
 
 ## Themes I care about
 
