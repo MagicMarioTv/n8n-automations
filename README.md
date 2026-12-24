@@ -4,7 +4,7 @@ Weekly automation builds, one folder per build. Part of a 28-week push from medi
 
 Each build ships whether or not it's pretty. Every folder has the exported workflow JSON and a README covering what it does, why it's built that way, what broke, and what it can't do yet.
 
-I work in content operations at Warner Bros. Discovery, where I automate encoding and OTT delivery pipelines. These are the deliberate practice builds.
+I work in content operations at Skydance (formerly Warner Bros. Discovery), where I automate encoding and OTT delivery pipelines. These are the deliberate practice builds.
 
 ## Builds
 
