@@ -239,14 +239,14 @@ Langfuse organizations created on or after 9/16/2026 must use the v2 observation
 
 | NSA recommendation | What this build does | What it doesn't |
 |---|---|---|
-| **Choose supported MCP projects** | The server is n8n's own MCP Server Trigger node and the client is Claude Code. No third party MCP server runs on the VPS. | The n8n version is behind; see item 8. |
+| **Choose supported MCP projects** | The server is n8n's own MCP Server Trigger node and the client is Claude Code. No third party MCP server runs on the VPS. | The n8n version was behind until the patch on 11/25; see item 8. |
 | **Design for boundaries** | Qdrant has no published port and needs a key. The endpoint can only search: ingest and chat sit behind their own separate credentials. The corpus is invented, so the data is public grade. | No outgoing proxy: n8n calls OpenAI directly. |
 | **Validate parameters** | One tool, one string input, required by the schema n8n publishes. | No length limit of its own, and the published schema allows extra properties. |
 | **Constrain and sandbox tool execution** | The tool is a read only search. No shell, no file access, no writes. The workflow holds three credentials: its token, Qdrant and OpenAI. | The Qdrant key it uses is the full access key. Qdrant supports a separate read only key (`QDRANT__SERVICE__READ_ONLY_API_KEY`, since v1.7.0; this box runs 1.19.1), and this tool should use one. |
 | **Sign and verify MCP messages** | TLS from Caddy, a Bearer token on every request. | No message signing, no expiry, no replay protection. The token is static and shared. |
 | **Filter and monitor output pipelines** | Passages come only from a corpus behind a gated ingest, so anything in them came through the ingest token. | Passages go out verbatim with no output filtering. A poisoned SOP would reach the client model as written; the client is the last line. |
 | **Instrument for logging and detection** | Every call is an n8n execution with the query and the passages returned, readable through the API (execution 291 was checked that way). Scored runs are traced in Langfuse. | No caller identity beyond the shared token, and nothing feeds an alerting system. |
-| **Track and patch MCP related vulnerabilities** | The version is pinned and recorded, and the advisories were counted (below). | **This is the one the build currently misses.** |
+| **Track and patch MCP related vulnerabilities** | The version is pinned and recorded, the advisories were counted, and n8n was patched to 2.48.8 on 11/25 (below). | **This was the one the build missed until 11/25.** Nothing watches for new advisories; the count is done by hand. |
 
 **The version, plainly.** The VPS has run n8n **2.48.8** since 11/25/2026. This build shipped on **2.35.7**, and the count here is for that version. Between 8/29 and 10/1/2026 n8n published 49 security advisories, and the stated version ranges of 46 of them include 2.35.7: 24 rated high, none critical. "In range" is not the same as "affected"; each one depends on whether the vulnerable feature is in use. It shipped on 2.35.7 on purpose, so every before and after number here was measured on one version. The patch went in on 11/25, with a droplet snapshot and a copy of n8n's data taken first (minor upgrades run database migrations, so changing the tag back is not a safe rollback). Afterwards the golden set gave the same scores, 20 of 20 answers and 18 of 20 citations with the same two misses, and the MCP checks gave the same results ([record](mcp-checks/checks-propose-2026-07-28-2026-11-25_1158.json)). By the stated version ranges, counted on 11/23, 2.48.8 is outside every advisory published since 8/29. That rests on the version number: nobody tested the fixes as attacks. The phone check of this chat was not repeated.
 
@@ -286,13 +286,12 @@ At IBC 2026 in September, media vendors announced this shape. Tedial announced M
 
 ## Next
 
-1. **Patch n8n to 2.41.5** after ship day, on the plan in Security, with this folder's numbers as the regression gate.
-2. **A read only Qdrant key for the search tools**, and a token per client.
-3. **Return the score**, or a threshold, so a client can tell "nothing relevant" from four passages.
-4. **The golden set over MCP**, with one fixed client model, run three times.
-5. **Q17's citation:** the reranker, the one option of the three not tried.
-6. **`--trace` in the portable scorer**, and the stale comment fixed.
-7. The flagship (Project 3) reuses this pattern: its tools go over MCP too.
+1. **A read only Qdrant key for the search tools**, and a token per client.
+2. **Return the score**, or a threshold, so a client can tell "nothing relevant" from four passages.
+3. **The golden set over MCP**, with one fixed client model, run three times.
+4. **Q17's citation:** the reranker, the one option of the three not tried.
+5. **`--trace` in the portable scorer**, and the stale comment fixed.
+6. The flagship (Project 3) reuses this pattern: its tools go over MCP too.
 
 ---
 
