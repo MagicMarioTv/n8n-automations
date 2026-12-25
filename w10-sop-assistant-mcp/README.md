@@ -303,6 +303,7 @@ Following the repo's rule since 9/14: a README may claim something works only if
 - **Live workflows match this folder:** on 10/10 both workflows were fetched through the n8n API and compared node by node with `workflow.json` and `chat-workflow.json` (positions ignored): identical. Both active, `versionId` equal to `activeVersionId`. Last changed 10/3.
 - **Auth:** no token and a wrong token both returned 403 through Caddy from a machine off the VPS ([record](mcp-checks/checks-2026-10-03_1957-propose-2026-07-28.json)).
 - **Protocol and tools:** `initialize` answered `2025-11-25` with a session ID; `tools/list` returned `search_sops` alone; `tools/call` returned four passages with `source` and `status` (same record).
+- **Again after the n8n patch:** the same checks on 11/25, after the VPS went from n8n 2.35.7 to 2.48.8, gave the same results: 403 for no token and for a wrong one, protocol `2025-11-25`, `search_sops` alone, four passages for Q14 ([record](mcp-checks/checks-propose-2026-07-28-2026-11-25_1158.json)).
 - **The filter:** execution 157 smoke test, four `current` passages; then every passage in executions 189 to 191 and 291 reads `current`.
 - **Claude Code as a client:** executions 189 to 191 (10/3) and 291 (10/10), `mode: webhook`, read back through the n8n API, queries and sources in the [records](mcp-checks).
 - **Golden set runs:** executions 158 to 177, 271 to 290 and 292 to 311, production mode, through the Basic Auth gated chat from a machine off the VPS. Replies, execution IDs and tokens in the results files.
