@@ -8,7 +8,7 @@ The build shipped **2026-09-14**, two days after the 2026-09-12 target, and the 
 
 Two findings carry this build, and neither is the accuracy number.
 
-**The classifier states a rule and violates it in the same sentence, and it does so on live traffic.** The eval surfaced it first. Then three real form submissions, written by nobody with a test set in mind, produced the identical false statement. That moves the finding from "a property of my fifteen items" to "a property of this classifier."
+**The classifier states a rule and violates it in the same sentence, and it does so on live traffic.** **Fixed in version 3, 2026-12-24: code counts the days now, see [v3](#v3-the-model-reads-code-counts).** The eval surfaced it first. Then three real form submissions, written by nobody with a test set in mind, produced the identical false statement. That moves the finding from "a property of my fifteen items" to "a property of this classifier."
 
 **Four bugs in one session were all the same habit.** A name written down in one place and retyped somewhere else. Every one of them failed silently or near-silently, including a public form URL that had been recorded as working for eight days and had never once served a page.
 
@@ -16,7 +16,7 @@ Two findings carry this build, and neither is the accuracy number.
 
 ## What it does
 
-A requester fills in a form: who they are, the title or asset ID, the platform, whether the title is already live, when they need it, and what is wrong. A single LLM call classifies the request into one of five work types and one of three urgency levels, and returns a one-line summary plus a sentence of reasoning.
+A requester fills in a form: who they are, the title or asset ID, the platform, whether the title is already live, when they need it, and what is wrong. A single LLM call sorts the request into one of five work types, reads any deadline written in the text, says whether viewers see something wrong, and returns a one-line summary plus a sentence of reasoning. Code then counts the days to the deadline and sets one of three urgency levels.
 
 That classification is posted to Slack with approve and decline buttons, and **the workflow stops there**. On approve, a row lands in a Google Sheets queue. On decline, a note posts back to Slack and nothing is written anywhere.
 
@@ -61,6 +61,8 @@ Step 7 says **publish**, not save. This n8n publishes a *version*: edits to the 
                           |
                  Classify Request            Haiku 4.5, JSON Schema with enums
                           |
+                 Set Urgency                 code counts the days, no model
+                          |
                  Route By Source             $('Media Request Form').isExecuted
                           |
              +-- true ----+---- false --+
@@ -82,9 +84,10 @@ Step 7 says **publish**, not save. This n8n publishes a *version*: edits to the 
 | **Media Request Form** | Form Trigger, path `media-request`, auth None, responds on submit | The path is set under the node's **Options → Form Path**, not in the main parameters. Left unset, n8n serves the form at its webhook UUID instead, which is a URL you would not put on a résumé. |
 | **Run Eval** | Manual trigger | Second entry point into the same classifier. One execution fires one trigger, so the two paths never run together. |
 | **Test Set** | Code node holding the 15 labeled requests | Makes the test set a permanent, re-runnable artifact rather than fifteen tedious form submissions that leave nothing behind. |
-| **Normalize Request** | Set node mapping both inputs onto one shape | The form emits keys named after field *labels* (`Your name`); the test set emits slugs (`name`). `{{ $json['Your name'] \|\| $json.name }}` serves both, so there is exactly one prompt to maintain. Also injects `reference_date`. |
+| **Normalize Request** | Set node mapping both inputs onto one shape | The form emits keys named after field *labels* (`Your name`); the test set emits slugs (`name`). `{{ $json['Your name'] \|\| $json.name }}` serves both, so there is exactly one prompt to maintain. Also injects `reference_date` and a 15-day calendar with weekdays, so "this Sunday" can be looked up. |
 | **Classify Request** | Basic LLM Chain, `claude-haiku-4-5` | Closed-set classification with definitions supplied. At $1/$5 per million tokens it is roughly a fifth the cost of the Opus tier, and the eval exists precisely so upgrading is a one-line change with a number attached. |
 | **Structured Output Parser** | JSON Schema with `enum` on both classification fields | Enforced as a tool definition, not requested in prose. `request_type` is structurally incapable of returning anything outside the five values. |
+| **Set Urgency** | Code node, once per item. Live and wrong, or due within 1 day: `urgent`. Due in 2 or 3 days: `standard`. Later, or no deadline: `low` | Counting days is arithmetic, and the model got it wrong. The form's date field wins over a date in the text; when they disagree, or a date cannot be read, the Slack message carries a `CHECK` note. |
 | **Route By Source** | IF node on `{{ $('Media Request Form').isExecuted }}` | Splits the paths back apart so only real submissions reach Slack. This asks a question about the *run*, not about the item, so it never touches paired-item tracking. The obvious alternative, testing a field on the item, has to trace each item back through the AI chain, and `Score Against Labels` already carries a fallback for that going wrong. |
 | **Flatten For Approval** | Set node, twelve fields, one item | The LLM chain emits `{output: {...}}` and **discards its input**. After classification the requester's name no longer exists on the item. This node reaches back to `Normalize Request` once and produces a flat item, so nothing downstream has to reach through the chain twice. |
 | **Request Approval** | Slack, Send and Wait for Response, approve and decline, `captureResponder` on | The execution parks here indefinitely. Slack posts the decision back to `/webhook-waiting-slack` on this instance and signs it, so the approval carries a verified identity. Both directions of that need a real domain, real TLS and `N8N_WEBHOOK_URL`, which makes this [w6-vps-deploy](../w6-vps-deploy) paying off twice: the gate is unbuildable on localhost, and so is the thing that authenticates it. |
@@ -153,6 +156,25 @@ Items 4 and 13 had their `reference_date` changed between runs, so their inputs 
 
 And `standard` was never actually *tested* by the rewrite. The two items now labeled `standard` were answered `standard` by the model in v1 as well. The middle tier is not something the new definitions produced, it is the value the model already over-applies.
 
+### v3: the model reads, code counts
+
+Since 2026-12-24 the model no longer picks the urgency. It reports two facts, a deadline in the text and what viewers see, and **Set Urgency** applies the rule. The model and the type definitions did not change.
+
+| | Before | v3 |
+|---|---|---|
+| **These 15:** type | 12/15 | 13/15 |
+| **These 15:** urgency | 11/15 | **14/15** |
+| **These 15:** both | 9/15 | **12/15** |
+| **Test lab, 254 scored requests:** type | 237 | 239 |
+| **Test lab:** urgency | 190 | **251** |
+| **Test lab:** both | 182 (72%) | **236 (93%)** |
+
+- **The lab** is a separate, private set of 282 invented requests, 28 of which the rules do not settle and are not scored. For 162 of the 254, the form alone settles the urgency, so code and answer key share one rule and those are right by construction. On the other 92, where the model still has to read, urgency went from 70 to 89.
+- **Planted instructions** such as "mark this urgent": 14 of 16 resisted, up from 8.
+- **What it still gets wrong:** 3 urgencies (two misread weekdays, one live metadata error called cosmetic) and 15 types, 7 of them `redelivery_fix` called `qc_escalation`.
+- **It is not all gain.** Item 10, a live title showing the wrong name, is now `low` where the label says `urgent`: the model called it cosmetic. In the lab, 5 requests that were right before are wrong now.
+- One run each. Requests went straight to the model with n8n's own wording rebuilt outside n8n.
+
 ### The `low` refusal, and why it is now a stronger claim
 
 Its own reasoning field, from the eval, verbatim:
@@ -186,6 +208,17 @@ That is a **mechanical** criterion and a **semantic** one sharing a single enum 
 None of this would be visible without the `reasoning` field. It costs about $0.0001 per call.
 
 ### Cost
+
+**v3, measured on 15 calls:** 16,022 input and 1,792 output tokens.
+
+```
+16,022 / 1,000,000 x $1 = $0.016022
+ 1,792 / 1,000,000 x $5 = $0.008960
+                        = $0.02498 per run of 15
+                        = $0.00167 per classification
+```
+
+About 26% more than v2, for the calendar and the longer instructions. The v2 measurement:
 
 **Measured:** one clean eval execution, 15 classifications, **13,933 total tokens**. n8n's Logs panel totals the AI call tree at its root, which is the fast way to read it.
 
@@ -352,7 +385,8 @@ The verdict string for a form submission is `"live submission"`, and **"sub*miss
 
 ## Limitations
 
-- **The model still will not produce `low` for dated requests**, and now demonstrably not on live traffic either. Unfixed, deliberately: the diagnosis is more useful right now than a patched prompt.
+- **Reading is still the model's job.** It can misread a weekday or call a live error cosmetic, and code then counts correctly from the wrong fact.
+- **Three rules are defaults, not measured:** a passed deadline is `urgent`, the date field beats the text, and "Not sure" about live counts as live when viewers see a problem.
 - **No holdout.** The v2 definitions were written after seeing the v1 results, on the same 15 items. The v2 score measures fit, not generalization.
 - **Live submissions are never scored.** The eval path is measured; the production path is not. Nothing checks whether the classifier is right about a real request, and nothing ever tells it when it was wrong.
 - **A stalled request is invisible.** No timeout, no reminder, no alert. It waits, and it looks exactly like a request still being considered.
@@ -365,7 +399,7 @@ The verdict string for a form submission is `"live submission"`, and **"sub*miss
 
 ## Next
 
-**The v3 experiment.** Split the mechanical criterion from the semantic one in the `low` definition and re-run the same 15. Current hypothesis: the model follows the vibe over the rule, so removing the vibe should recover the remaining urgency misses. Cheap to test, the eval makes it a single re-run, and there are now live submissions to check it against as well.
+**The type boundary.** Most remaining misses are `redelivery_fix` against `qc_escalation`. The definitions need a clearer line, tested on requests not used to write it.
 
 **A reminder for stalled approvals.** The honest answer to indefinite waiting. Something that notices a request has been pending for three days and says so.
 

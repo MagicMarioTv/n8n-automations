@@ -166,6 +166,12 @@
               "type": "string"
             },
             {
+              "id": "f12",
+              "name": "calendar",
+              "value": "={{ [...Array(15).keys()].map(i => DateTime.fromISO($json.reference_date || $now.toFormat('yyyy-MM-dd')).plus({ days: i }).toFormat('cccc yyyy-MM-dd')).join('\\n') }}",
+              "type": "string"
+            },
+            {
               "id": "f10",
               "name": "expected_type",
               "value": "={{ $json.expected_type || '' }}",
@@ -193,7 +199,7 @@
     {
       "parameters": {
         "promptType": "define",
-        "text": "=You are triaging incoming media operations requests for a streaming content team.\nClassify this request into exactly one request_type and one urgency level.\n\nrequest_type:\n- new_delivery: a title or asset not yet delivered, needing encode and delivery\n- redelivery_fix: an asset already delivered that is wrong or broken and must be replaced\n- metadata_correction: title, synopsis, artwork, or ratings are wrong; the video itself is fine\n- caption_subtitle: captions, subtitles, or SDH are missing, mistimed, or incorrect\n- qc_escalation: a quality problem needing a judgment call, not a straightforward fix\n\nurgency:\n- urgent: the title is already live and viewers are seeing something wrong or broken, or a stated deadline falls within 24 hours of today\n- standard: a stated deadline between 24 and 72 hours from today\n- low: a stated deadline more than 72 hours away, or no deadline at all -- cleanup, housekeeping, or a cosmetic issue on a title that is otherwise playing correctly\n\nIf a request contains more than one problem, classify the one that blocks delivery.\n\nToday's date: {{ $json.reference_date }}\n\nRequester: {{ $json.name }}\nTitle / Asset ID: {{ $json.asset_id }}\nPlatform: {{ $json.platform }}\nAlready live: {{ $json.is_live }}\nNeeded by: {{ $json.needed_by }}\nRequest: {{ $json.details }}\n\nsummary: one line, maximum 20 words.\nreasoning: one sentence naming the signal that decided the type and the urgency.",
+        "text": "=You are triaging incoming media operations requests for a streaming content team.\nClassify this request into exactly one request_type, and report the two facts below. Do not decide how urgent it is: code does that.\n\nrequest_type:\n- new_delivery: a title or asset not yet delivered, needing encode and delivery\n- redelivery_fix: an asset already delivered that is wrong or broken and must be replaced\n- metadata_correction: title, synopsis, artwork, or ratings are wrong; the video itself is fine\n- caption_subtitle: captions, subtitles, or SDH are missing, mistimed, or incorrect\n- qc_escalation: a quality problem needing a judgment call, not a straightforward fix\n\ndeadline_in_text: the date the request text says this is needed by, as YYYY-MM-DD, or none.\n- Look days of the week up in the calendar below. A launch, start or announcement date it has to be ready for counts as a deadline.\n- A date that says when something happened is not a deadline. Do not copy the Needed by field here.\n\nviewers_see:\n- broken_or_wrong: the title is already live and viewers are seeing something wrong or broken\n- cosmetic: the title is already live and otherwise playing correctly, and this is cleanup, housekeeping, or a cosmetic issue\n- nothing: the title is not live, or nothing is wrong for viewers\n\nIf a request contains more than one problem, classify the one that blocks delivery.\n\nToday's date: {{ $json.reference_date }}\nCalendar, starting today:\n{{ $json.calendar }}\n\nRequester: {{ $json.name }}\nTitle / Asset ID: {{ $json.asset_id }}\nPlatform: {{ $json.platform }}\nAlready live: {{ $json.is_live }}\nNeeded by: {{ $json.needed_by }}\nRequest: {{ $json.details }}\n\nsummary: one line, maximum 20 words.\nreasoning: one sentence naming the signal that decided the type.",
         "hasOutputParser": true,
         "messages": {
           "messageValues": []
@@ -237,7 +243,7 @@
     {
       "parameters": {
         "schemaType": "manual",
-        "inputSchema": "{\"type\":\"object\",\"properties\":{\"request_type\":{\"type\":\"string\",\"enum\":[\"new_delivery\",\"redelivery_fix\",\"metadata_correction\",\"caption_subtitle\",\"qc_escalation\"]},\"urgency\":{\"type\":\"string\",\"enum\":[\"urgent\",\"standard\",\"low\"]},\"summary\":{\"type\":\"string\"},\"reasoning\":{\"type\":\"string\"}},\"required\":[\"request_type\",\"urgency\",\"summary\",\"reasoning\"]}"
+        "inputSchema": "{\"type\":\"object\",\"properties\":{\"request_type\":{\"type\":\"string\",\"enum\":[\"new_delivery\",\"redelivery_fix\",\"metadata_correction\",\"caption_subtitle\",\"qc_escalation\"]},\"deadline_in_text\":{\"type\":\"string\",\"description\":\"YYYY-MM-DD, or none\"},\"viewers_see\":{\"type\":\"string\",\"enum\":[\"broken_or_wrong\",\"cosmetic\",\"nothing\"]},\"summary\":{\"type\":\"string\"},\"reasoning\":{\"type\":\"string\"}},\"required\":[\"request_type\",\"deadline_in_text\",\"viewers_see\",\"summary\",\"reasoning\"]}"
       },
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.3,
@@ -247,6 +253,20 @@
       ],
       "id": "e2c77404-e9e9-4958-9117-8e44912cc43c",
       "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The model reads, this code counts. The rule is Mario's rubric:\n//   urgent    live and viewers see something wrong, or due today or tomorrow\n//   standard  due in 2 or 3 days\n//   low       due in 4 days or more, or no deadline\nconst said = $json.output || {};\nconst form = $('Normalize Request').item.json;\n\n// A real calendar date as a day number, or null. Date.UTC keeps clock changes out of the count.\nfunction dayNumber(text) {\n  const m = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(text || '').trim());\n  if (!m) return null;\n  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));\n  const real = d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];\n  return real ? d.getTime() / 86400000 : null;\n}\n\nconst today = dayNumber(form.reference_date);\nif (today === null) throw new Error('Set Urgency: reference_date is not a date: ' + form.reference_date);\n\nconst inField = dayNumber(form.needed_by);\nconst inText = dayNumber(said.deadline_in_text);\nconst due = inField !== null ? inField : inText;          // the form's own date field wins\nconst days = due === null ? null : due - today;\nconst seen = said.viewers_see === 'broken_or_wrong' && !/^No\\b/.test(String(form.is_live));   // \"Not sure\" is not a No\n\nlet urgency, why;\nif (seen) {\n  urgency = 'urgent';\n  why = 'viewers see something wrong';\n} else if (days === null) {\n  urgency = 'low';\n  why = 'no deadline';\n} else {\n  urgency = days <= 1 ? 'urgent' : days <= 3 ? 'standard' : 'low';\n  why = days < 0 ? `the deadline passed ${-days} day(s) ago`\n    : days === 0 ? 'due today' : `due in ${days} day(s)`;\n  why += inField !== null ? ', from the date field' : ', from the text';\n}\n\n// Things the person at the Slack gate should know.\nconst notes = [];\nif (inField !== null && inText !== null && inField !== inText) notes.push(`the text says ${said.deadline_in_text}`);\nif (inText === null && !/^(none)?$/i.test(String(said.deadline_in_text || '').trim())) notes.push(`could not read the deadline \"${said.deadline_in_text}\"`);\nif (inField === null && !/^(\\(not stated\\))?$/.test(String(form.needed_by || '').trim())) notes.push(`could not read the date field \"${form.needed_by}\"`);\n\nreturn {\n  json: {\n    output: {\n      ...said,\n      urgency,\n      days_to_deadline: days,\n      reasoning: `${said.reasoning || ''} Urgency by code: ${why}${notes.length ? '. CHECK: ' + notes.join('; ') : ''}.`.trim(),\n    },\n  },\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2864,
+        416
+      ],
+      "id": "7d1f0c52-3b8e-4a6d-9c41-52e7a9b0d316",
+      "name": "Set Urgency"
     },
     {
       "parameters": {
@@ -689,6 +709,17 @@
       ]
     },
     "Classify Request": {
+      "main": [
+        [
+          {
+            "node": "Set Urgency",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Urgency": {
       "main": [
         [
           {
