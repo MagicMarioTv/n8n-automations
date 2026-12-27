@@ -59,7 +59,7 @@ Step 7 says **publish**, not save. This n8n publishes a *version*: edits to the 
                           |
                  Normalize Request           one shape for two very different inputs
                           |
-                 Classify Request            Haiku 4.5, JSON Schema with enums
+                 Classify Request            Haiku 5.5, JSON Schema with enums
                           |
                  Set Urgency                 code counts the days, no model
                           |
@@ -85,7 +85,7 @@ Step 7 says **publish**, not save. This n8n publishes a *version*: edits to the 
 | **Run Eval** | Manual trigger | Second entry point into the same classifier. One execution fires one trigger, so the two paths never run together. |
 | **Test Set** | Code node holding the 15 labeled requests | Makes the test set a permanent, re-runnable artifact rather than fifteen tedious form submissions that leave nothing behind. |
 | **Normalize Request** | Set node mapping both inputs onto one shape | The form emits keys named after field *labels* (`Your name`); the test set emits slugs (`name`). `{{ $json['Your name'] \|\| $json.name }}` serves both, so there is exactly one prompt to maintain. Also injects `reference_date` and a 15-day calendar with weekdays, so "this Sunday" can be looked up. |
-| **Classify Request** | Basic LLM Chain, `claude-haiku-4-5` | Closed-set classification with definitions supplied. At $1/$5 per million tokens it is roughly a fifth the cost of the Opus tier, and the eval exists precisely so upgrading is a one-line change with a number attached. |
+| **Classify Request** | Basic LLM Chain, `claude-haiku-5-5` (Haiku 4.5 until 12/27/2026) | Closed-set classification with definitions supplied. The eval exists precisely so upgrading is a one-line change with a number attached. |
 | **Structured Output Parser** | JSON Schema with `enum` on both classification fields | Enforced as a tool definition, not requested in prose. `request_type` is structurally incapable of returning anything outside the five values. |
 | **Set Urgency** | Code node, once per item. Live and wrong, or due within 1 day: `urgent`. Due in 2 or 3 days: `standard`. Later, or no deadline: `low` | Counting days is arithmetic, and the model got it wrong. The form's date field wins over a date in the text; when they disagree, or a date cannot be read, the Slack message carries a `CHECK` note. |
 | **Route By Source** | IF node on `{{ $('Media Request Form').isExecuted }}` | Splits the paths back apart so only real submissions reach Slack. This asks a question about the *run*, not about the item, so it never touches paired-item tracking. The obvious alternative, testing a field on the item, has to trace each item back through the AI chain, and `Score Against Labels` already carries a fallback for that going wrong. |
@@ -208,6 +208,15 @@ That is a **mechanical** criterion and a **semantic** one sharing a single enum 
 None of this would be visible without the `reasoning` field. It costs about $0.0001 per call.
 
 ### Cost
+
+**Haiku 5.5, live since 12/27/2026.** Measured outside n8n on 254 invented requests, with the same prompt and urgency code: 251 right, against 230 for Haiku 4.5 in the same run.
+
+```
+Haiku 5.5: $0.1003 / 254 = $0.00039 per classification, typically 2.4 seconds
+Haiku 4.5: $0.4176 / 254 = $0.00164 per classification, typically 1.4 seconds
+```
+
+The numbers below were measured on Haiku 4.5.
 
 **v3, measured on 15 calls:** 16,022 input and 1,792 output tokens.
 
