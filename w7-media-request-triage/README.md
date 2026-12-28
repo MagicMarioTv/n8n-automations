@@ -94,7 +94,7 @@ Step 7 says **publish**, not save. This n8n publishes a *version*: edits to the 
 | **Approved?** | IF node on `{{ $json.data.approved }}`, Boolean is true | A real boolean, not the string `"true"`. Verified by reading the node's output rather than trusting the docs. |
 | **Append to Queue** | Google Sheets, Append Row | Eight of its nine values reach back to `Flatten For Approval`; only `approved_at` reads `$json`, because the Slack node emits the decision and nothing else. |
 | **Post Denial Note** | Slack, Send a message | Same split for the same reason. A denial writes nothing and says so out loud, which is the point of having a gate. |
-| **Score Against Labels** | Code node comparing output to the labels | Reports type accuracy, urgency accuracy, and exact match separately, plus how many items it could not score. |
+| **Score Against Labels** | Code node comparing output to the labels | Reports type accuracy, urgency accuracy, and exact match separately, plus how many items it could not score. A test item without a label counts as one of those (since 12/28/2026, see [What broke](#from-day-1)). |
 
 ### Three design decisions worth naming
 
@@ -386,6 +386,8 @@ The verdict string for a form submission is `"live submission"`, and **"sub*miss
 
 **The first eval scored 20% and the number was meaningless.** Nine blank label fields were filled with prose such as `"Getting the primary audio"`, while the scorer does exact string equality against the enum. Every one failed automatically regardless of what the model said. The scorer was measuring string equality, not classification. The re-score against the intended values was 86.7% type accuracy, not 20%.
 
+**A test item without a label was counted as a live submission (fixed 12/28/2026).** The scorer asked `typeof src.id === 'number'`, but `Normalize Request` turns every ID into text, so the answer was always no. It now asks whether the ID is `form`, which only a real submission has. Items without a label were left out of the accuracy numbers either way, so no score on this page changes. An AI coding tool made the fix, and it was tried outside n8n on made-up items.
+
 **Two variables were changed in one experiment.** The v2 run altered the urgency definitions *and* shifted item 4's `reference_date`. Item 4's type answer then regressed, and that regression cannot be attributed to either change.
 
 **A three-value enum was nearly tested on two.** The first complete label pass produced 6 `urgent`, 9 `low`, and **zero** `standard`. A three-way classifier measured against two classes cannot detect over-application of the third. Fixed by shifting two reference dates into the band so the operator's own rule yields `standard`. This is the [w4-ai-email-digest](../w4-ai-email-digest) failure, *"a test set where every example carries the same label proves nothing about the field"*, caught before shipping this time instead of after.
@@ -414,6 +416,6 @@ The verdict string for a form submission is `"live submission"`, and **"sub*miss
 
 **Same 15 through a larger model**, both numbers side by side. About a dollar.
 
-**A note for whoever edits this next, including me:** `workflow.json` and `test-set.json` are **generated**, not hand-written. The source is `tools/build_w7_workflow.py` outside this repo. Edit the generator and re-run it; a hand-edit to the JSON will be silently overwritten, and generating is also why no commit here has ever needed `pinData` stripped. As of 2026-09-14 the generator is reconciled against the live instance, including the real node names and the form path. It had drifted once, and that is documented above rather than quietly corrected.
+**A note for whoever edits this next, including me:** `workflow.json` and `test-set.json` are **generated**, not hand-written. The source is `tools/build_w7_workflow.py` outside this repo. Edit the generator and re-run it; a hand-edit to the JSON will be silently overwritten (the 12/28 fix to `Score Against Labels` is one, so until the generator has the same line, running it brings the old fault back), and generating is also why no commit here has ever needed `pinData` stripped. As of 2026-09-14 the generator is reconciled against the live instance, including the real node names and the form path. It had drifted once, and that is documented above rather than quietly corrected.
 
 **Beyond this build.** The real trackers this vocabulary came from route by deterministic rule, and the rule engine is *correct*: an LLM asked to reproduce it would be slower, costlier and less reliable. The problem worth solving is the fallback bucket, the rows where the rule engine finds no matching status and hands a human a pile to work through by hand. That is a classification problem with no rule to copy, which is the opposite of this one, and it is the flagship's target.
